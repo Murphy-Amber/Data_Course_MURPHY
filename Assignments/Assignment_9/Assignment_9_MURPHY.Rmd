@@ -1,0 +1,185 @@
+---
+title: "Assignment_9"
+author: "Amber Murphy"
+date: "2026-11-20"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+This data is on graduate school admissions based upon several factors, rank of the undergraduate university, gpa, and gre. I am going to analyze this data in multiple ways to determine what factors influence admission the most, and what students will be statistically more likely to be admitted into graduate school based upon a combination of these factors.
+
+##Opening and viewing the dataset and library loading
+```{r data read, warning = FALSE, echo = FALSE}
+dat = read.csv("../../Data/GradSchool_Admissions.csv")
+View(dat)
+library(tidyverse)
+library(ggplot2)
+library(easystats)
+library(modelr)
+library(GGally)
+```
+
+##Making exploratory plots
+```{r plotting, warning = FALSE}
+#Does GRE correlate with GPA for students admitted, and which contributes more to rank?
+dat %>%
+  filter(admit == 1) %>%
+  ggplot(aes(x = gre, y = gpa, color = rank)) +
+  geom_point()
+#It appears that there is a slight correlation between the three, those that have a higher gpa tend to do better on the GRE and achieve a higher rank, but this correlation only appears slight, as there is a lot of variance.
+
+#Does a higher gpa correspond to more admittance, or does the gre have more influence?
+dat %>%
+  ggplot(aes(x = gre, y = gpa, color = admit)) +
+  geom_point() +
+  geom_smooth()
+#From this graph they both play a role, but it appears that the optimal conditions a gpa at or above 3.5 and a gre at or above 500, though again there is variance it appears that the gpa has more sway over admittance.
+
+#I want to check the previous figure in a different possibly more legible way.
+dat %>%
+  ggplot(aes(x = gre, y = gpa, color = admit, group = admit)) +
+  geom_boxplot()
+#This plot more clearly confirms the gpa and gre relationship with admittance stated before.
+
+#How does or does admittance change according to rank?
+dat %>%
+  ggplot(aes(x = rank, y = admit)) +
+  geom_point()
+#From the figure it seems like there is no correlation, but this may be an oversimplification of the data
+```
+
+##Modeling the data
+From the plots it seems like both gpa and gre have a statistically significant effect upon whether a student is admitted. I want to test which is more significant, and also reexamine rank, to see if the plot was merely insufficient to show a relationship. Since admit is binary logistic regression models should be used.
+```{r modeling}
+#The first model will be for gpa
+mod_gpa = glm(formula = admit ~ gpa, data = dat, family = 'binomial')
+summary(mod_gpa)
+report(mod_gpa)
+#gpa is statistically significant with a positive correlation, as gpa goes up admittance probability increases, but the R^2 value of the model is small
+
+#The second model will be for gre
+mod_gre = glm(formula = admit ~ gre, data = dat, family = 'binomial')
+summary(mod_gre)
+report(mod_gre)
+#gre is statistically significant with a positive correlation, as gre goes up admittance probability increases, but the R^2 value of the model is small
+
+#Now I am going to compare the two model's significance
+comps = compare_performance(mod_gpa, mod_gre)
+print(comps)
+plot(comps)
+compare_models(mod_gpa, mod_gre)
+#It seems that both gpa and gre are of about the same significance and effect upon admission, with gre having the slightly higher effect by 0.002. 
+
+#Next I am going to add the two and see if that increases the model accuracy by the sum of the two previous model's accuracies.
+mod_gg = glm(formula = admit ~ gpa + gre, data = dat, family = 'binomial')
+summary(mod_gg)
+report(mod_gg)
+#Just about, a R^2 of 0.05, still weak but a bit better than either on their own.
+
+#Now I am going to combine and see the effect each has upon the other, gre and gpa, this should hopefully be a much better model according to the plots.
+mod_ggx = glm(formula = admit ~ gpa*gre, data = dat, family = 'binomial')
+summary(mod_ggx)
+report(mod_ggx)
+#This model shows that gpa and gre do not have a statistically significant relationship to each other, contrary to what I thought before based upon the plots.
+
+#Now I will compare these two models to see where they are falling short of explaining the data.
+compa = compare_performance(mod_gg, mod_ggx)
+print(compa)
+plot(compa)
+compare_models(mod_gg, mod_ggx)
+#Both these models handle parameters that the other is missing, but their is a significant amount of the data that is not explained by either.
+
+#Time to revisit rankings since the other two avenues are exhausted.
+mod_rank = glm(formula = admit ~ rank, data = dat, family = 'binomial')
+summary(mod_rank)
+report(mod_rank)
+#While this model's R^2 is still only 0.06 that is still higher than the other two combined. Here is the missing data, the closer the rank is to one, the more likely you are to be accepted. Favoritism strikes again.
+
+#Combining these models should give us the best descriptor of the data. It stands to reason to combine the effects of rank with the others. First I will try simple adding then see how they all integrate, if my computer can handle it. 
+dat1 = dat %>%
+  mutate(rank2 = factor(dat$rank))
+View(dat1)
+#you could alternatively make rank a factor in every graph, but I found this way easier for the most part.
+mod_best_add = glm(formula = admit ~ rank2 + gpa + gre, data = dat1, family = 'binomial')
+summary(mod_best_add)
+report(mod_best_add)
+#This has summed the R^2 values of the previous models as expected. Now lets integrate them all together.
+mod_best_int = glm(formula = admit ~ rank2*gpa*gre, data = dat1, family = 'binomial')
+summary(mod_best_int)
+report(mod_best_int)
+#This model was a little better that the previous but not by much, the R^2 value is still low at 0.11. Perhaps admittance is arbitrary and non-statistical, or perhaps my modeling approach is incorrect for the strange situation with rank being better at a lower number.
+```
+
+##Making predictions based off of the models
+Now that we have a decent, if not entirely satisfactory, set of models, let's predict admission with them and see how each holds up against the real data.
+```{r predicting}
+dat2 = dat1
+dat2$predgpa = predict(mod_gpa, dat2)
+dat2$predgre = predict(mod_gre, dat2)
+dat2$predggx = predict(mod_ggx, dat2)
+dat2$predrank = predict(mod_rank, dat2)
+dat2$pred_best_int = predict(mod_best_int, dat2, type = 'response')
+View(dat2)
+```
+
+##Plotting the predictions against the real data
+With our new dataset that contains predictions for the most relevant models, lets plot those predictions against the actual data.
+```{r plotting model predictions, warning = FALSE}
+#First a slightly modified plot from before, this is the real data to compare against.
+dat2 %>%
+  ggplot(aes(x = gre, y = gpa, color = admit, group = admit, scale_shape_binned(shape = rank2))) +
+  geom_point() +
+  geom_smooth()
+
+dat2 %>%
+  ggplot(aes(x = gre, y = predgpa, color = admit, group = admit)) +
+  geom_point() +
+  geom_smooth()
+
+dat2 %>%
+  ggplot(aes(x = predgre, y = gpa, color = admit, group = admit)) +
+  geom_point() +
+  geom_smooth()
+
+dat2 %>%
+  ggplot(aes(x = predrank, y = admit, color = admit, group = admit)) +
+  geom_point() +
+  geom_smooth()
+
+dat2 %>%
+  ggplot(aes(x = predggx, y = admit, color = admit, group = admit)) +
+  geom_point() +
+  geom_smooth()
+
+dat2 %>%
+  ggplot(aes(x = gpa, y = pred_best_int, color = rank2, group = admit)) +
+  geom_point() +
+  geom_smooth()
+```
+
+##Combining predictions
+Now I am going to combine the model prediction columns into one so that all the predictions can be on the same graph as the data.
+```{r combining predictions, warning = FALSE}
+dat2_comb = dat2 %>%
+  pivot_longer(starts_with('pred'))
+View(dat2_comb)
+
+dat2_comb %>%
+  ggplot(aes(x = gre, y = gpa, color = factor(rank2), group = admit)) +
+  geom_point() +
+  geom_point(aes( y = value), color = 'red') +
+  facet_wrap(~name)
+```
+Due to the way that rank works and the data is structured the models are lowered accross the Y axis, thus the parameter to look for here is the general shape of the prediction compared to the data. 
+
+##Conclusion
+From this combined graph we can see that certain models are better than others, gre is too simplistic of a linear increase to account for the wide variation. Rank is too divided into each rank without the other factors of gpa and gre influencing it. Curiously it seems like gpa is as good or better at predicting the data than all the factors combined, but the factors combined better predict some of the upper thresholds of admittance.
+
+Based upon all of this exploration it seems that while all factors play a role in acceptance to a graduate school the two factors that are the most influential according to the models and the graphs are rank of the undergraduate university you come from, and gpa, particularly if you can get a high gpa at an upper rank school you should have a much higher statistical chance of being admitted.
