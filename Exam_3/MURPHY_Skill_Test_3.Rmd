@@ -1,0 +1,94 @@
+---
+title: "MURPHY_Skills_Test_3"
+author: "Amber Murphy"
+date: "2026-11-22"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Opening the data
+
+```{r open, warning = FALSE}
+facdat = read.csv('FacultySalaries_1995.csv')
+View(facdat)
+library(ggplot2)
+library(tidyverse)
+library(easystats)
+library(modelr)
+```
+
+##Cleaning the data
+
+```{r Cleaning}
+names(facdat)
+clean_facdat = facdat %>%
+  pivot_longer(cols = c('AvgAssistProfSalary', 'AvgAssocProfSalary', 'AvgFullProfSalary'), names_to = 'Rank', values_to = 'Salary') %>%
+  pivot_longer(cols = c('AvgAssistProfComp', 'AvgAssocProfComp', 'AvgFullProfComp'), names_to = 'rank_comp', values_to = 'comp') %>%
+  pivot_longer(cols = c('NumAssistProfs', 'NumAssocProfs', 'NumFullProfs'), names_to = 'rank_number', values_to = 'number')
+View(clean_facdat)
+#To my brain this looks worse, but it technically is more tidy and should be capable of making the first plot.
+```
+
+## First Plot
+
+```{r plot 1, warning = FALSE}
+#remove VIIB from the factor Tier
+clean_facdat %>%
+  filter(Tier != 'VIIB') %>%
+  ggplot(aes(x = Rank, y = Salary, fill = Rank)) +
+  facet_wrap(~Tier) +
+  geom_boxplot() +
+  scale_x_discrete(labels = c(
+    'AvgAssistProfSalary' = "Assist", 
+    'AvgAssocProfSalary' = "Assoc", 
+    'AvgFullProfSalary' = "Full")) +
+  scale_fill_discrete(labels = c(
+    'AvgAssistProfSalary' = "Assist", 
+    'AvgAssocProfSalary' = "Assoc", 
+    'AvgFullProfSalary' = "Full")) +
+  theme(axis.text.x = element_text(angle = 90))
+```
+
+## Model for facdat
+```{r model facdat, warming = FALSE}
+aov1 = aov(formula = Salary ~ State + Tier + Rank, data = clean_facdat)
+summary(aov1)
+report(aov1)
+```
+This model showed that all three variables have a statistically significant and large effect upon the salaries of professors. 
+
+##Opening the Juniper_Oils dataset
+```{r openJ, warning = FALSE}
+jundat = read.csv("Juniper_Oils.csv")
+View(jundat)
+```
+
+##Cleaning the jun dataset
+```{r cleanJ, warning = FALSE}
+#Just a note, the assignment gives these names to copy with a hyphen -, but they really are listed in the dataset with a period . This meant that I had to manually fix all of them.
+clean_jundat = jundat %>%
+  pivot_longer(cols = c("alpha.pinene","para.cymene","alpha.terpineol","cedr.9.ene","alpha.cedrene","beta.cedrene","cis.thujopsene","alpha.himachalene","beta.chamigrene","cuparene","compound.1","alpha.chamigrene","widdrol","cedrol","beta.acorenol","alpha.acorenol","gamma.eudesmol","beta.eudesmol","alpha.eudesmol","cedr.8.en.13.ol","cedr.8.en.15.ol","compound.2","thujopsenal"), names_to = 'ChemicalID', values_to = 'Concentration')
+View(clean_jundat)
+```
+
+##Ploting the concentration data
+```{r plotJ, warning = FALSE}
+clean_jundat %>%
+  ggplot(aes(x = YearsSinceBurn, y = Concentration)) +
+  facet_wrap(~ChemicalID, scales = 'free_y') +
+  geom_smooth()
+```
+
+##Modeling the concentration data
+```{r modelJ, warning = FALSE}
+library(broom)
+modjun = glm(formula = Concentration  ~ ChemicalID*YearsSinceBurn -1, data = clean_jundat)
+summary(modjun)
+
+sigmodjun_results = tidy(modjun) %>%
+  filter(p.value < 0.05)
+print(sigmodjun_results)
+```
