@@ -1,0 +1,410 @@
+---
+title: "Flu season statistical discrepancy in 2020"
+author: "Amber Murphy"
+date: "2026-11-17"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Introduction
+
+The CDC collects data every year on their public health labs and clinical labs flu information. They keep this data in a publicly accessible website so the public, and interested data scientists can access and analyze it. The data is collected weekly and stored year after year. 
+
+My purposes with this analysis is to see what if any flu case discrepancies can be observed for the covid lockdown years, roughly 2020 through 2022, compared to the years before, starting with 2018, and the years after, going to this year 2026. I remember hearing in mainstream media little to no reporting about the flu season especially in the year 2020. I want to see if that lack of reporting was due to a lessened flu season, errors with counting cases of the flu due to the covid pandemic, or merely an oversight. To do this I will compare the data both before and after the pandemic to see if those pandemic years of 2020 through 2022 have either higher or lower projected amounts of flu cases, compared to what would be expected from the other years' case load.
+
+## Opening the Data
+
+```{r echo = FALSE}
+#Loading the data, removing the first row so that R can open it.
+library(tidyverse)
+library(ggplot2)
+library(easystats)
+
+FluvPHL = read.csv('FluViewPhase2Data/ICL_NREVSS_Public_Health_Labs.csv', quote = "\"", skip = 1)
+str(FluvPHL)
+View(FluvPHL)
+
+FluvCL = read.csv('FluViewPhase2Data/ICL_NREVSS_Clinical_Labs.csv', quote = "\"", skip = 1)
+str(FluvCL)
+View(FluvCL)
+```
+
+##Cleaning and Combining the data
+
+An extraneous region column was removed, since all the data was national no other region data was recorded. I also had to make sure the data-sets would align properly, so I made sure that the years in each were proper integers, and then renamed a total.specimens column in one data-set so that full join would not try to join by that column, since it was making mismatched NAs to leave it. Then I simply then combined the two data-sets.
+
+```{r echo = FALSE}
+FluvCL_clean = FluvCL %>%
+  select(-REGION) %>%
+  mutate(YEAR = as.integer(trimws(YEAR)))
+View(FluvCL_clean)
+
+FluvPHL_clean = FluvPHL %>%
+  select(-REGION) %>%
+   mutate(YEAR = as.integer(trimws(YEAR))) %>%
+  rename(TOTAL.CASES = TOTAL.SPECIMENS)
+View(FluvPHL_clean)
+
+Fluv_Complete = full_join(FluvCL_clean, FluvPHL_clean)
+View(Fluv_Complete)
+
+names(Fluv_Complete)
+```
+
+## Plots of Data
+
+Now that the data is combined, it can be plotted. However, because of number repeats when pivot_longer is chained I have to only pivot longer each aspect one by one into each other their own bite sized data-sets and plots. So there will be a lot of plots. First I wanted to see how the total cases stacked up from year to year. This does not require any cleaning. Note that I could have gone from week to week, but due to the vast amount of data, that would have made the plots too messy to visualize or glean useful information from, thus I elected to only use time intervals over years.
+
+```{r plot initial}
+Fluv_Complete %>%
+  ggplot(aes(x = factor(YEAR), y = TOTAL.CASES)) +
+  geom_bar(stat = 'identity', position = 'dodge') +
+  labs(title = "Total cases per year")
+```
+
+Next I want to explore the percentages of each type, A or B, against the percent positive for each year. Then the total amounts of A and B cases recorded for that same time-frame. This will require using a different cleaned data frame. Cleaning the data-set based on each parameter as needed allows for more flexibility in plotting and prevents cross linking errors from exponential row increase.
+
+```{r plotting A and B, warning = FALSE}
+Clean_Fluv_2 = Fluv_Complete %>%
+   pivot_longer(cols = c('PERCENT.POSITIVE', 'PERCENT.A', 'PERCENT.B'), names_to = 'PERCENT.TYPE', values_to = 'PERCENT')
+View(Clean_Fluv_2)
+
+Clean_Fluv_3 = Fluv_Complete %>%
+  pivot_longer(cols = c('TOTAL.A', 'TOTAL.B'), names_to = 'TOTAL.TYPE', values_to = 'TOTAL.COUNTS')
+View(Clean_Fluv_3)
+
+Clean_Fluv_2 %>%
+  ggplot(aes(x = YEAR, y = PERCENT, color = PERCENT.TYPE, group = PERCENT.TYPE)) +
+  geom_point() +
+  geom_smooth() +
+  labs(title = 'Percent type per year')
+
+Clean_Fluv_3 %>%
+  ggplot(aes(x = YEAR, y = TOTAL.COUNTS, color = TOTAL.TYPE, group = TOTAL.TYPE)) +
+  geom_point() +
+  geom_smooth() +
+  labs(title = 'Total cases per type per year')
+```
+
+From the first graph it looks like the year 2020 had a high overall percentage of flu, but the years 2023 and 2022 had relatively low amounts of the flu. While the percentage of flu is high in 2020 it is not anomalously so, since 2019 and 2024 also had similarly high percentages of the flu.
+
+From the second graph we can see that type A influenza is more common to catch than type by across all years, yet years that had particularly high percentages of flu have higher counts of type B influenza than other years. This means that the amount of type B influenza plays an appreciable role on the overall percentage of influenza observed in a year. 
+
+Now that I know the percents and amounts of each type from the clinical labs analysts, I want to see the amount of each subtype cataloged by the public health labs. This will be based upon their total case count, and not upon the percents or amounts analyzed by  the clinical labs, so the numbers will not align, but will help the overall measure of the nature of each year's flu season. I will color the two bar plots using total cases, to tell me which years had higher overall amounts of flu, compared to the number of people with each subtype or lineage. One graph will be for type A influenza, another for type B influenza.
+
+```{r plot subtypes, warning = FALSE}
+Clean_Fluv_0 = Fluv_Complete %>%
+  pivot_longer(cols = c('A..2009.H1N1.', 'A..H3.', 'A..Subtyping.not.Performed.', 'A..H5.', 'H3N2v'), names_to = "A_Subtypes", values_to = "A_case_numbers")
+View(Clean_Fluv_0)
+
+Clean_Fluv_1 = Fluv_Complete %>%
+  pivot_longer(cols = c('B', 'BVic', 'BYam'), names_to = "B_lineages", values_to = "B_case_numbers")
+View(Clean_Fluv_1)
+
+Clean_Fluv_0 %>%
+  ggplot(aes(x = YEAR, y = A_case_numbers, fill = TOTAL.CASES)) +
+  facet_wrap(~A_Subtypes) +
+  geom_bar(stat = 'Identity', position = 'dodge')
+
+Clean_Fluv_1 %>%
+  ggplot(aes(x = YEAR, y = B_case_numbers, fill = TOTAL.CASES)) +
+  facet_wrap(~B_lineages) +
+  geom_bar(stat = 'Identity', position = 'dodge')
+```
+
+These plots give some interesting data, in the first graph we can see that accross this year range there are practically no cases of the subtypes A..H5. and H3N2v, though some of their count might be lost to the subtyping not performed catagory. Additionally years that have higher overall total cases tend to have fairly low amounts of all type A subtypes, with the highest being the subtype A..H3. even though it is the second most common subtype, with A..2009.H1N1. being the most common subtype across all these years. We can also see that the year 2025 had the highest amount of type A influenza, even though its total influenza count was not very high. In the second graph we can see that there are very few cases of BYam lineage, and that the other two lineages have their peak in about 2019 to 2020. Curiously the total case count for these two years is also low, despire the clinical labs percentages saying otherwise, and the years that have the highest total count have very low counts of type B influenza and type A influenza, which should not be possible. Thus, there are definately some anomalies in the data collection from 2020 to 2022, possibly even starting in 2019.
+
+##Models and predictions based upon the last 8 years of flu data
+
+With a better understanding of this data from the plots, we can now turn to modeling and predicting it. This will be a little difficult, due to the odd manner in which we had to clean the data, giving us multiple partially cleaned data-sets, however there are two possible approaches. One is to use the full uncleaned data-set, the other is to try and combine all of the previous slightly cleaned data into one set, sequentially applying each cleaning action. Let's start with the first approach.
+
+The first model will examine whether the percent positive is based upon the amount of specimens examined.
+
+```{r Modeling full data}
+mod_comp_1 = glm(formula = PERCENT.POSITIVE ~ TOTAL.SPECIMENS*factor(YEAR), data = Fluv_Complete)
+summary(mod_comp_1)
+report(mod_comp_1)
+```
+
+Based upon this model, the greater the amount of specimens examined the higher the percentage of them that will test positively for the flu. This could be due to the fact that more people get tested in peak flu years when they are more likely to have actually encountered the disease.
+
+The second model will examine if the total amount of type B cases has any correlation to the total amount of type A cases. That is do they rise and fall together, or separately, or do they have an inverse relationship.
+
+```{r Modeling full data 2}
+mod_comp_2 = glm(formula = TOTAL.A ~ TOTAL.B*factor(YEAR), data = Fluv_Complete)
+summary(mod_comp_2)
+report(mod_comp_2)
+
+mod_comp_3 = glm(formula = TOTAL.B ~ TOTAL.A*factor(YEAR), data = Fluv_Complete)
+summary(mod_comp_3)
+report(mod_comp_3)
+```
+
+From these two models we now know that both A and B have a statistically significant positive relationship, when one count goes up, so does the other usually. However, both these models have the same weak explanitory measure, meaning that neither one of these effects are a main driver behind incidence of the disease. Hence more likely correlation rather than causation.
+
+The next few models are going to delve into subtypes for type A, and lineages for type B. Does the amount of a certain subtype or lineage have an effect upon the others or upon the total cases.
+
+```{r, warning = FALSE}
+mod_comp_4 = glm(formula = A..2009.H1N1. ~ A..H3.*A..H5.*A..Subtyping.not.Performed.*H3N2v*factor(YEAR), data = Fluv_Complete)
+summary(mod_comp_4)
+report(mod_comp_4)
+
+mod_comp_5 = glm(formula = B ~ BVic*BYam*factor(YEAR), data = Fluv_Complete)
+summary(mod_comp_5)
+report(mod_comp_5)
+
+mod_comp_6 = glm(formula = A..2009.H1N1. ~ A..H3. + A..H5. + A..Subtyping.not.Performed. + H3N2v*factor(YEAR), data = Fluv_Complete)
+summary(mod_comp_6)
+report(mod_comp_6)
+
+mod_comp_7 = glm(formula = B ~ BVic + BYam*factor(YEAR), data = Fluv_Complete)
+summary(mod_comp_7)
+report(mod_comp_7)
+```
+
+From these models we can see that the amount of each subtype is mostly significant upon the most abundant subtype, usually in a positive manner, but is not always significant upon the other smaller subtypes in the case of type A influenza. For the lineages only one lineage BVic is significant and positive towards the main B lineage, however these other lineages do appear to have a significant negative effect upon each other.
+
+Now for approach two trying to combine all the cleaned data-sets.
+
+```{r model clean}
+Clean_Fluv_0_comp = Fluv_Complete %>%
+  pivot_longer(cols = c('A..2009.H1N1.', 'A..H3.', 'A..Subtyping.not.Performed.', 'A..H5.', 'H3N2v'), names_to = "A_Subtypes", values_to = "A_case_numbers")
+View(Clean_Fluv_0_comp)
+
+Clean_Fluv_1_comp = Clean_Fluv_0_comp %>%
+  pivot_longer(cols = c('B', 'BVic', 'BYam'), names_to = "B_lineages", values_to = "B_case_numbers")
+View(Clean_Fluv_1_comp)
+
+Clean_Fluv_2_comp = Clean_Fluv_1_comp %>%
+   pivot_longer(cols = c('PERCENT.POSITIVE', 'PERCENT.A', 'PERCENT.B'), names_to = 'PERCENT.TYPE', values_to = 'PERCENT')
+View(Clean_Fluv_2_comp)
+
+Clean_Fluv_3_comp = Clean_Fluv_2_comp %>%
+  pivot_longer(cols = c('TOTAL.A', 'TOTAL.B'), names_to = 'TOTAL.TYPE', values_to = 'TOTAL.COUNTS')
+View(Clean_Fluv_3_comp)
+
+mod_1_clean = glm(formula = PERCENT ~ TOTAL.COUNTS + WEEK, data = Clean_Fluv_3_comp)
+summary(mod_1_clean)
+report(mod_1_clean)
+```
+
+Unfortunately this method, while it gives the tidiest data-set it duplicates the entries so many times as to make modeling very difficult due to the sheer number of rows, since I do not have a very powerful computer I cannot risk it crashing from the strain of modeling such a data-set. So for the majority of analysis I will stick with the earlier models and first approach, unless it is strictly necessary to use the second approach.
+
+##Making Predictions
+
+Using the several models with the best confidence for the data we can make preidictions about past and future flu seasons.
+
+```{r, warning = FALSE}
+Fluv_Complete_2 = Fluv_Complete
+Fluv_Complete_2$pred1 = predict(mod_comp_1, Fluv_Complete_2)
+Fluv_Complete_2$pred2 = predict(mod_comp_2, Fluv_Complete_2)
+Fluv_Complete_2$pred3 = predict(mod_comp_3, Fluv_Complete_2)
+Fluv_Complete_2$pred4 = predict(mod_comp_4, Fluv_Complete_2)
+Fluv_Complete_2$pred5 = predict(mod_comp_5, Fluv_Complete_2)
+Fluv_Complete_2$pred6 = predict(mod_comp_6, Fluv_Complete_2)
+Fluv_Complete_2$pred7 = predict(mod_comp_7, Fluv_Complete_2)
+View(Fluv_Complete_2)
+```
+
+With all predictions made from the seven usable models they can be graphed per prediction.
+
+```{r, warning = FALSE}
+Fluv_Complete_2 %>%
+  ggplot(aes(x = TOTAL.SPECIMENS, y = pred1)) +
+  facet_wrap(~YEAR) +
+  geom_point() +
+  labs(title = 'Prediction 1 Percent positive based on total specimens')
+
+Fluv_Complete_2 %>%
+  ggplot(aes(x = TOTAL.B, y = pred2)) +
+  facet_wrap(~YEAR) +
+  geom_point() +
+  labs(title = 'Prediction 2 Total B effect on Total A')
+
+Fluv_Complete_2 %>%
+  ggplot(aes(x = TOTAL.A, y = pred3)) +
+  facet_wrap(~YEAR) +
+  geom_point() +
+  labs(title = 'Prediction 3 Total A effect on Total B')
+
+Fluv_Complete_2 %>%
+  ggplot(aes(x = A..2009.H1N1., y = pred4)) +
+  facet_wrap(~YEAR) +
+  geom_point() +
+  labs(title = 'Prediction 4 A subtypes interactive')
+
+Fluv_Complete_2 %>%
+  ggplot(aes(x = B, y = pred5)) +
+  facet_wrap(~YEAR) +
+  geom_point() +
+  labs(title = 'Prediction 5 B lineages interactive')
+
+Fluv_Complete_2 %>%
+  ggplot(aes(x = A..2009.H1N1., y = pred6)) +
+  facet_wrap(~YEAR) +
+  geom_point() +
+  labs(title = "Prediction 6 A subtypes additive")
+
+Fluv_Complete_2 %>%
+  ggplot(aes(x = B, y = pred7)) +
+  facet_wrap(~YEAR) +
+  geom_point() +
+  labs(title = "Prediction 7 B lineages additive")
+```
+
+The plot based upon model 1 shows a linear positive relationship between total specimens collected by the clinical labs and the percentage of positive flu cases. The slopes and thus the amount of this relationship varies by year but the overall shape and type of this relationship never changes.
+
+The plot based upon model 2 shows no stable relationships across the years, sometimes it is a linear relationship, sometimes there seems to be no relationship at all between the prediction and the total amount of B cases, the prediction for this graph is that the total amount of A cases will influence the total amount of B cases. This prediction does not seem to hold true for every year.
+
+The plot based upon model 3 shows that most of the time there is a linear relationship between the prediction, which is the inverse of the last and the amount of A cases, with a few years that do not follow this pattern. The prediction mostly holds true but it is not always true that the amount of B cases will increase the amount of A cases.
+
+The plot based upon model 4 is linear with a fairly large amount of error. Meaning that for the most port when on subtype of A increases the main subtype of A increases, and that in years with more A influenza all subtypes should have an increase, but not an equal increase.
+
+The plot based upon model 5 is linear with some standard error. So when one lineage of B rises the main lineage of B will rise. Based upon the earlier graphs we can surmise that this relationship cheifly exists between the main B lineage and the BVic lineage, since the amount of BYam lineage is very small.
+
+The plot based upon model 6 is erratic, showing that the results from model 4 are likely better suited to the data. 
+
+The plot based upon model 7 shows similar results to model 5, confirming that BYam has a very small effect, if any, upon the other two lineages.
+
+##Comparing the Graphs
+
+Let's compare these predictive graphs with the ones from the actual data. We can plot the values together.
+
+```{r models vs reality}
+Fluv_Complete_2 %>%
+  ggplot(aes(x = TOTAL.SPECIMENS)) +
+  geom_point(aes(y = PERCENT.POSITIVE), alpha = 0.5) + #Real data
+  geom_line(aes(y = pred1), color = "green", linewidth = 1) + #Model trendline
+  facet_wrap(~YEAR) +
+  labs(title = 'Prediction 1 for percent positive based upon total specimens vs real data')
+
+Fluv_Complete_2 %>%
+  ggplot(aes(x = TOTAL.B)) +
+  geom_point(aes(y = TOTAL.A), alpha = 0.5) +        #Real data
+  geom_line(aes(y = pred2), color = "red", linewidth = 1) + #Model trendline
+  facet_wrap(~YEAR) +
+  labs(title = "Total A based upon total B prediction vs real data")
+
+Fluv_Complete_2 %>%
+  ggplot(aes(x = TOTAL.A)) +
+  geom_point(aes(y = TOTAL.B), alpha = 0.5) +        #Real data
+  geom_line(aes(y = pred3), color = "blue", linewidth = 1) + #Model trendline
+  facet_wrap(~YEAR) +
+  labs(title = 'Total B based upon total A prediction vs real data')
+```
+
+The first plot shows that prediction 1 and model 1 are quite good at following the trajectory of the actual data, save that they do not show the full extend of the standard error present in the real data.
+
+The second plot covers its real data rather well, with the exception of the data from 2025 that has a very different shape and trajectory than all the other years, meaning that it was well outside the range of the model or prediction.
+
+The third plot shows that this prediction is accurate for some years, and overfit and overpositive for other years, 2019, 2020, 2025, and 2026 in particular are inaccurate. While 2025 can be ascribed to atypical data, since the previous plot and prediction also failed to fit it correctly, this 2020 reading indicates an above average flu season, contrary to the lack of reporting, more similar to the heavier flu season of 2019.
+
+In order to analyze the next four models we will want to show the real data, the additive models and the interacting models all together, one plot for type A, and one plot for type B.
+
+```{r Type A comparison and Type B comparison}
+Fluv_Complete_3 = Fluv_Complete_2 %>%
+  pivot_longer(cols = c('pred4', 'pred6'), names_to = 'A_pred_type', values_to = 'A_predicted')
+
+Fluv_Complete_3 %>%
+  ggplot(aes(x = A..2009.H1N1., y = A_predicted, color = A_pred_type)) +
+  geom_point() +
+  facet_wrap(~YEAR) +
+  labs(title = 'Type A additive vs interactive predictions')
+
+Fluv_Complete_3 %>%
+  ggplot(aes(x = WEEK)) + 
+  geom_point(aes(y = A..2009.H1N1.), color = "black", alpha = 0.4, size = 1.5) + # Real data
+  geom_line(aes(y = A_predicted, color = A_pred_type), linewidth = 0.9) +          # Both models
+  facet_wrap(~YEAR, scales = "free_x") +
+  labs(title = 'Type A additive vs interactive predictions with real data by week')
+
+Fluv_Complete_4 = Fluv_Complete_2 %>%
+  pivot_longer(cols = c('pred5', 'pred7'), names_to = 'B_pred_type', values_to = 'B_predicted')
+
+Fluv_Complete_4 %>%
+  ggplot(aes(x = B, y = B_predicted, color = B_pred_type)) +
+  geom_point() +
+  facet_wrap(~YEAR) +
+  labs(title = 'Type B additive vs interactive predictions')
+
+Fluv_Complete_4 %>%
+  ggplot(aes(x = WEEK)) + 
+  geom_point(aes(y = B), color = "black", alpha = 0.4, size = 1.5) + # Real data
+  geom_line(aes(y = B_predicted, color = B_pred_type), linewidth = 0.9) +          # Both models
+  facet_wrap(~YEAR, scales = "free_x") +
+  labs(title = 'Type B additive vs interactive predictions with real data by week')
+```
+
+The first plot confirms that the interacting model of type A subtypes is a better fit and shows a more accurate relationship than the additive model of type A subtypes. This is also supported by the second plot, showing both predictors against the real data. The strange thing is that according to these graphs 2022 predictions are quite accurate, but according to one of the previous graphs 2022 had a largely inaccurate prediction. This could mean that one or the other of these graphs is improperly representing the data, putting even more scrutiny on if the accuracy of the 2022 data needs to be called into question.
+
+These models seem to be pretty close to the actual data, with year 2026 as the exception, especially for type B, but since it is 2026 that year does not have a full amount of data like previous years. Type A predictions are too low for the start of years 2020 and 2021, but those years overall have some of the most anomalies in the data, due to the very atypical pandemic responses. The additive model is a little worse at predicting for either type A or B, showing that the interactive model does indeed fit the observed data a bit better. 
+
+##Other Model types
+
+In order to try to rule out model discrepancies, I have decided to try a few different model types, to see if that more accurately represents the data. I will apply different techniques to models 1 2, and 3, since these semmed to have the most inaccuracies.
+
+```{r}
+library(MASS)
+library(nlme)
+#Model 1 Since percent positive is a percent, and there was a fair amount of standard error scatter, a guassian family will not show the correct non-linear deviations of the data. I am going to shape this model based upon the scatter and upon the weekly continuity links, high week tends to follow a high week.
+mod_1_bin = glmmPQL(fixed = PERCENT.POSITIVE / 100 ~ TOTAL.SPECIMENS*factor(YEAR), random = ~ 1 | YEAR,
+                    correlation = corAR1(form = ~ WEEK | YEAR),
+                    family = quasibinomial(link = 'logit'),
+                    weights = TOTAL.SPECIMENS, data = Fluv_Complete)
+summary(mod_1_bin)
+#This model makes the year a random affect, and accounts for week correlation through corAR1, for percentage by dividing by 100, and for the scatter using quasibinomial. 
+
+#Model 2 Using a negative binary since the data is skewed to the right, and so that years of high A and low B, or vice versa will be correctly accounted for. Note that the original models are still valuable for showing that A does not always correlate with B, now I am trying to form a better model with that variance in mind.
+Fluv_clean = subset(Fluv_Complete, TOTAL.SPECIMENS > 0)
+mod_2_nb = glm.nb(TOTAL.A ~ log1p(TOTAL.B)*factor(YEAR) + offset(log(TOTAL.SPECIMENS)), data = Fluv_clean)
+summary(mod_2_nb)
+
+#Model 3 doing the same thing as with model 2.
+mod_3_nb = glm.nb(TOTAL.B ~ log1p(TOTAL.A)*factor(YEAR) + offset(log(TOTAL.SPECIMENS)), data = Fluv_clean)
+summary(mod_3_nb)
+```
+
+Now with some new modeling approaches, lets predict with these models and plot the predictions.
+```{r predicting and graphing the new models}
+Fluv_Complete_NEW = Fluv_Complete
+Fluv_Complete_NEW$pred1bin = predict(mod_1_bin, type = 'response') * 100
+Fluv_Complete_NEW$pred2nb = predict(mod_2_nb, type = 'response')
+Fluv_Complete_NEW$pred3nb = predict(mod_3_nb, type = 'response')
+
+Fluv_Complete_NEW %>%
+  ggplot(aes(x = TOTAL.SPECIMENS, y = PERCENT.POSITIVE)) +
+  geom_point(alpha = 0.5) +
+    geom_line(aes(x = TOTAL.SPECIMENS, y = pred1bin, color = factor(YEAR)),
+              linewidth = 1.0) +
+    facet_wrap(~YEAR) +
+  labs(title = "New model 1 prediction vs real data")
+
+Fluv_Complete_NEW %>%
+  ggplot(aes(x = TOTAL.B)) +
+  geom_point(aes(y = TOTAL.A), alpha = 0.5) +        #Real data
+  geom_line(aes(y = pred2nb), color = "orange", linewidth = 1) + #Model trendline
+  facet_wrap(~YEAR) +
+  labs(title = "New model 2 prediction vs real data")
+
+Fluv_Complete_NEW %>%
+  ggplot(aes(x = TOTAL.A)) +
+  geom_point(aes(y = TOTAL.B), alpha = 0.5) +        #Real data
+  geom_line(aes(y = pred3nb), color = "purple", linewidth = 1) + #Model trendline
+  facet_wrap(~YEAR) +
+  labs(title = "New model 3 prediction vs real data")
+```
+
+The new model and plot for one fits the data better than it did before, through the prediction still struggles to accurately plot 2025, it is now at least the correct trajectory for that year, even though it overshoots the percent positive significantly. 
+
+The plots based upon the new models for two and three still have their issues, but overall they do match the trajectory of the data better this time than they did before, with a few errant trails at the end. 
+
+All in all these models fit the data a bit better than the old ones, but only slightly, so either can be a decent estimate of the data, barring a few odd years of data like 2025.
+
+##Conclusion
+
+Despite the lack of media coverage the CDC data shows that there was a substantial flu season in the years 2020, 2021 and 2022 in particular having the most flu cases of any years in the data. The flu season in the year 2021 bears similarity to the one seen in 2020, which follows an increasing case amount from 2018 being low, 2019 being a middle point, 2020 rising a bit more from 2019 and then the next two years being high, following a general pattern in that data that usually sees two to three high flu case years next to each other, with low flu case years also running consecutively. This means that the flu amount in 2020 is not anomalously high or low compared to expected values, putting the failure on reporting the flu season, not on the actual data collection, nor lending credence to the idea that the pandemic measures had a preventative effect on the flu season, at least for the year 2020. There was a theory that quarentining might have helped flu case numbers, and that was why there was a lack of reporting, but the data disputes this. This is a theory I do not give much weight to because of the higher case totals for 2021 and 2022 during the time of the pandemic, and the lower case totals for the years 2023 and 2024, which are beyond the point of pandemic protocols. Rather, natural rises and falls are shown throughout this data, with the years 2018, 2019, 2023, and 2024 all having lower case amounts, and with the years  2020, 2021, 2022, 2025, and 2026 all having higher case amounts. There is disparity here between the two data-sets the public health labs, are the ones that have the case counts shown above, but the clinical data-set shows lower numbers for 2021, and higher case counts for 2023 and 2024, with 2019 and 2020 having about the same midpoint amount of cases. If we average them together this means that 2018 is the lowest flu amount, 2019 is in the middle, 2020 is upper middle, 2021 and 2022 are very high, and have the most case burdens of any years, 2025 is upper middle, and 2023, 2024, and 2026 are lower middle. Thus if the covid pandemic protocols had any effect upon the flu amounts in late 2020 to 2021 it was actually to increase the case numbers going into 2021, which then remained high in 2022, not to decrease them, though this could be a natural fluctuation, it is an anomalous high point in the data that cannot be ignored.
+
+Part of the pattern of consecutive years being higher or lower, could be the hold over of cases from one year to the next, and part of it could be what strains, types, subtypes or lineages are present at the time. Type A influenza is generally more common than type B across all years, with an increase of both in heavier flu seasons, especially a marked increase in type B cases. Certain subtypes and lineages were more common than others, including type B and BVic lineages, and subtypes A..2009.H1N1. and A..H5. The amount of flu cases varies by weekly patterns with consecutive high weeks through the winter months constituting a flu season, which will have a much higher case burden than the rest of the year. The seasonal flu pattern holds across all years, regardless of the overall flu amount for that year.
