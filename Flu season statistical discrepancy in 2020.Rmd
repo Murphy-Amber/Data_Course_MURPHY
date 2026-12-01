@@ -17,7 +17,7 @@ My purposes with this analysis is to see what if any flu case discrepancies can 
 
 ## Opening the Data
 
-```{r echo = FALSE}
+```{r message=FALSE, warning=FALSE, include=FALSE}
 #Loading the data, removing the first row so that R can open it.
 library(tidyverse)
 library(ggplot2)
@@ -36,7 +36,7 @@ View(FluvCL)
 
 An extraneous region column was removed, since all the data was national no other region data was recorded. I also had to make sure the data-sets would align properly, so I made sure that the years in each were proper integers, and then renamed a total.specimens column in one data-set so that full join would not try to join by that column, since it was making mismatched NAs to leave it. Then I simply then combined the two data-sets.
 
-```{r echo = FALSE}
+```{r echo = FALSE, warning = FALSE}
 FluvCL_clean = FluvCL %>%
   select(-REGION) %>%
   mutate(YEAR = as.integer(trimws(YEAR)))
@@ -50,19 +50,17 @@ View(FluvPHL_clean)
 
 Fluv_Complete = full_join(FluvCL_clean, FluvPHL_clean)
 View(Fluv_Complete)
-
-names(Fluv_Complete)
 ```
 
 ## Plots of Data
 
 Now that the data is combined, it can be plotted. However, because of number repeats when pivot_longer is chained I have to only pivot longer each aspect one by one into each other their own bite sized data-sets and plots. So there will be a lot of plots. First I wanted to see how the total cases stacked up from year to year. This does not require any cleaning. Note that I could have gone from week to week, but due to the vast amount of data, that would have made the plots too messy to visualize or glean useful information from, thus I elected to only use time intervals over years.
 
-```{r plot initial}
+```{r plot initial, warning = FALSE}
 Fluv_Complete %>%
   ggplot(aes(x = factor(YEAR), y = TOTAL.CASES)) +
   geom_bar(stat = 'identity', position = 'dodge') +
-  labs(title = "Total cases per year")
+  labs(title = "Total cases per year", x = 'YEAR')
 ```
 
 Next I want to explore the percentages of each type, A or B, against the percent positive for each year. Then the total amounts of A and B cases recorded for that same time-frame. This will require using a different cleaned data frame. Cleaning the data-set based on each parameter as needed allows for more flexibility in plotting and prevents cross linking errors from exponential row increase.
@@ -119,13 +117,12 @@ These plots give some interesting data, in the first graph we can see that accro
 
 ##Models and predictions based upon the last 8 years of flu data
 
-With a better understanding of this data from the plots, we can now turn to modeling and predicting it. This will be a little difficult, due to the odd manner in which we had to clean the data, giving us multiple partially cleaned data-sets, however there are two possible approaches. One is to use the full uncleaned data-set, the other is to try and combine all of the previous slightly cleaned data into one set, sequentially applying each cleaning action. Let's start with the first approach.
+With a better understanding of this data from the plots, we can now turn to modeling and predicting it. This will be a little difficult, due to the odd manner in which we had to clean the data, giving us multiple partially cleaned data-sets, however this is the best approach. We will use the full uncleaned data-set, the other way would be to try and combine all of the previous slightly cleaned data into one set, sequentially applying each cleaning action. Unfortunately this method, while it gives the tidiest data-set it duplicates the entries so many times as to make modeling very difficult due to the sheer number of rows, since I do not have a very powerful computer I cannot risk it crashing from the strain of modeling such a data-set.
 
 The first model will examine whether the percent positive is based upon the amount of specimens examined.
 
-```{r Modeling full data}
+```{r Modeling full data, warning = FALSE}
 mod_comp_1 = glm(formula = PERCENT.POSITIVE ~ TOTAL.SPECIMENS*factor(YEAR), data = Fluv_Complete)
-summary(mod_comp_1)
 report(mod_comp_1)
 ```
 
@@ -133,13 +130,11 @@ Based upon this model, the greater the amount of specimens examined the higher t
 
 The second model will examine if the total amount of type B cases has any correlation to the total amount of type A cases. That is do they rise and fall together, or separately, or do they have an inverse relationship.
 
-```{r Modeling full data 2}
+```{r Modeling full data 2, warning = FALSE}
 mod_comp_2 = glm(formula = TOTAL.A ~ TOTAL.B*factor(YEAR), data = Fluv_Complete)
-summary(mod_comp_2)
 report(mod_comp_2)
 
 mod_comp_3 = glm(formula = TOTAL.B ~ TOTAL.A*factor(YEAR), data = Fluv_Complete)
-summary(mod_comp_3)
 report(mod_comp_3)
 ```
 
@@ -147,57 +142,26 @@ From these two models we now know that both A and B have a statistically signifi
 
 The next few models are going to delve into subtypes for type A, and lineages for type B. Does the amount of a certain subtype or lineage have an effect upon the others or upon the total cases.
 
-```{r, warning = FALSE}
+```{r modeling A and B, warning = FALSE}
 mod_comp_4 = glm(formula = A..2009.H1N1. ~ A..H3.*A..H5.*A..Subtyping.not.Performed.*H3N2v*factor(YEAR), data = Fluv_Complete)
-summary(mod_comp_4)
-report(mod_comp_4)
 
 mod_comp_5 = glm(formula = B ~ BVic*BYam*factor(YEAR), data = Fluv_Complete)
-summary(mod_comp_5)
-report(mod_comp_5)
 
 mod_comp_6 = glm(formula = A..2009.H1N1. ~ A..H3. + A..H5. + A..Subtyping.not.Performed. + H3N2v*factor(YEAR), data = Fluv_Complete)
-summary(mod_comp_6)
-report(mod_comp_6)
 
 mod_comp_7 = glm(formula = B ~ BVic + BYam*factor(YEAR), data = Fluv_Complete)
-summary(mod_comp_7)
-report(mod_comp_7)
+
+compare_performance(mod_comp_4, mod_comp_6)
+compare_performance(mod_comp_5, mod_comp_7)
 ```
 
 From these models we can see that the amount of each subtype is mostly significant upon the most abundant subtype, usually in a positive manner, but is not always significant upon the other smaller subtypes in the case of type A influenza. For the lineages only one lineage BVic is significant and positive towards the main B lineage, however these other lineages do appear to have a significant negative effect upon each other.
-
-Now for approach two trying to combine all the cleaned data-sets.
-
-```{r model clean}
-Clean_Fluv_0_comp = Fluv_Complete %>%
-  pivot_longer(cols = c('A..2009.H1N1.', 'A..H3.', 'A..Subtyping.not.Performed.', 'A..H5.', 'H3N2v'), names_to = "A_Subtypes", values_to = "A_case_numbers")
-View(Clean_Fluv_0_comp)
-
-Clean_Fluv_1_comp = Clean_Fluv_0_comp %>%
-  pivot_longer(cols = c('B', 'BVic', 'BYam'), names_to = "B_lineages", values_to = "B_case_numbers")
-View(Clean_Fluv_1_comp)
-
-Clean_Fluv_2_comp = Clean_Fluv_1_comp %>%
-   pivot_longer(cols = c('PERCENT.POSITIVE', 'PERCENT.A', 'PERCENT.B'), names_to = 'PERCENT.TYPE', values_to = 'PERCENT')
-View(Clean_Fluv_2_comp)
-
-Clean_Fluv_3_comp = Clean_Fluv_2_comp %>%
-  pivot_longer(cols = c('TOTAL.A', 'TOTAL.B'), names_to = 'TOTAL.TYPE', values_to = 'TOTAL.COUNTS')
-View(Clean_Fluv_3_comp)
-
-mod_1_clean = glm(formula = PERCENT ~ TOTAL.COUNTS + WEEK, data = Clean_Fluv_3_comp)
-summary(mod_1_clean)
-report(mod_1_clean)
-```
-
-Unfortunately this method, while it gives the tidiest data-set it duplicates the entries so many times as to make modeling very difficult due to the sheer number of rows, since I do not have a very powerful computer I cannot risk it crashing from the strain of modeling such a data-set. So for the majority of analysis I will stick with the earlier models and first approach, unless it is strictly necessary to use the second approach.
 
 ##Making Predictions
 
 Using the several models with the best confidence for the data we can make preidictions about past and future flu seasons.
 
-```{r, warning = FALSE}
+```{r predicting, warning = FALSE}
 Fluv_Complete_2 = Fluv_Complete
 Fluv_Complete_2$pred1 = predict(mod_comp_1, Fluv_Complete_2)
 Fluv_Complete_2$pred2 = predict(mod_comp_2, Fluv_Complete_2)
@@ -211,7 +175,7 @@ View(Fluv_Complete_2)
 
 With all predictions made from the seven usable models they can be graphed per prediction.
 
-```{r, warning = FALSE}
+```{r plotting predictions, warning = FALSE}
 Fluv_Complete_2 %>%
   ggplot(aes(x = TOTAL.SPECIMENS, y = pred1)) +
   facet_wrap(~YEAR) +
@@ -304,7 +268,7 @@ The third plot shows that this prediction is accurate for some years, and overfi
 
 In order to analyze the next four models we will want to show the real data, the additive models and the interacting models all together, one plot for type A, and one plot for type B.
 
-```{r Type A comparison and Type B comparison}
+```{r Type A comparison and Type B comparison, warning = FALSE}
 Fluv_Complete_3 = Fluv_Complete_2 %>%
   pivot_longer(cols = c('pred4', 'pred6'), names_to = 'A_pred_type', values_to = 'A_predicted')
 
@@ -346,29 +310,28 @@ These models seem to be pretty close to the actual data, with year 2026 as the e
 
 In order to try to rule out model discrepancies, I have decided to try a few different model types, to see if that more accurately represents the data. I will apply different techniques to models 1 2, and 3, since these semmed to have the most inaccuracies.
 
-```{r}
+```{r new models, warning = FALSE}
 library(MASS)
 library(nlme)
-#Model 1 Since percent positive is a percent, and there was a fair amount of standard error scatter, a guassian family will not show the correct non-linear deviations of the data. I am going to shape this model based upon the scatter and upon the weekly continuity links, high week tends to follow a high week.
+#Model 1 Since percent positive is a percent, and there was a fair amount of standard error scatter, a gaussian family will not show the correct non-linear deviations of the data. I am going to shape this model based upon the scatter and upon the weekly continuity links, high week tends to follow a high week.
 mod_1_bin = glmmPQL(fixed = PERCENT.POSITIVE / 100 ~ TOTAL.SPECIMENS*factor(YEAR), random = ~ 1 | YEAR,
                     correlation = corAR1(form = ~ WEEK | YEAR),
                     family = quasibinomial(link = 'logit'),
                     weights = TOTAL.SPECIMENS, data = Fluv_Complete)
-summary(mod_1_bin)
+
 #This model makes the year a random affect, and accounts for week correlation through corAR1, for percentage by dividing by 100, and for the scatter using quasibinomial. 
 
 #Model 2 Using a negative binary since the data is skewed to the right, and so that years of high A and low B, or vice versa will be correctly accounted for. Note that the original models are still valuable for showing that A does not always correlate with B, now I am trying to form a better model with that variance in mind.
 Fluv_clean = subset(Fluv_Complete, TOTAL.SPECIMENS > 0)
 mod_2_nb = glm.nb(TOTAL.A ~ log1p(TOTAL.B)*factor(YEAR) + offset(log(TOTAL.SPECIMENS)), data = Fluv_clean)
-summary(mod_2_nb)
 
 #Model 3 doing the same thing as with model 2.
 mod_3_nb = glm.nb(TOTAL.B ~ log1p(TOTAL.A)*factor(YEAR) + offset(log(TOTAL.SPECIMENS)), data = Fluv_clean)
-summary(mod_3_nb)
 ```
 
 Now with some new modeling approaches, lets predict with these models and plot the predictions.
-```{r predicting and graphing the new models}
+
+```{r predicting and graphing the new models, warning = FALSE}
 Fluv_Complete_NEW = Fluv_Complete
 Fluv_Complete_NEW$pred1bin = predict(mod_1_bin, type = 'response') * 100
 Fluv_Complete_NEW$pred2nb = predict(mod_2_nb, type = 'response')
